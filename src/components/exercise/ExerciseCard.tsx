@@ -1,0 +1,132 @@
+import { memo, useEffect, useState } from 'react';
+import type { ExerciseWithSets } from '../../types';
+import { workoutRepository as repo } from '../../db/workoutRepository';
+import { usePreviousPerformance } from '../../hooks/useWorkoutData';
+import { cleanExerciseName, formatWeight } from '../../utils/validation';
+import { formatDateShort } from '../../utils/date';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { Icon } from '../common/Icon';
+import { SetRow } from './SetRow';
+import { DraftSetRow } from './DraftSetRow';
+
+interface Props {
+  exercise: ExerciseWithSets;
+  workoutDate: string;
+  /** Open the first-set entry row immediately (right after the exercise is created). */
+  startAdding?: boolean;
+}
+
+export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, startAdding }: Props) {
+  const [name, setName] = useState(exercise.name);
+  const [drafting, setDrafting] = useState(!!startAdding && exercise.sets.length === 0);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const previous = usePreviousPerformance(exercise.name, workoutDate);
+  const { sets } = exercise;
+
+  useEffect(() => setName(exercise.name), [exercise.name]);
+
+  const nameInvalid = cleanExerciseName(name) === null;
+
+  const commitName = () => {
+    const clean = cleanExerciseName(name);
+    if (!clean) setName(exercise.name); // empty names are never saved
+    else if (clean !== exercise.name) void repo.renameExercise(exercise.id, clean);
+  };
+
+  // Fast path: a new set copies the last set (or last session's first set), so
+  // usually only one number needs changing.
+  const addSet = () => {
+    const template = sets[sets.length - 1] ?? previous?.sets[0];
+    if (template) void repo.addSet(exercise.id, template.weight, template.reps);
+    else setDrafting(true);
+  };
+
+  const remove = () => (sets.length ? setConfirmDelete(true) : void repo.deleteExercise(exercise.id));
+
+  return (
+    <section className="rounded-3xl border border-line bg-card p-4">
+      <div className="flex items-center gap-2">
+        <input
+          value={name}
+          dir="auto"
+          aria-label="اسم التمرين"
+          aria-invalid={nameInvalid || undefined}
+          enterKeyHint="done"
+          onChange={(e) => setName(e.target.value)}
+          onBlur={commitName}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          className={`h-11 min-w-0 flex-1 rounded-xl border bg-transparent px-2 text-lg font-bold outline-none focus:bg-bg ${
+            nameInvalid ? 'border-danger' : 'border-transparent focus:border-line'
+          }`}
+        />
+        <button
+          onClick={remove}
+          aria-label="حذف التمرين"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted active:bg-danger/15 active:text-danger"
+        >
+          <Icon name="trash" size={20} />
+        </button>
+      </div>
+
+      {previous && (
+        <p className="mt-1 px-2 text-sm text-muted">
+          آخر مرة ({formatDateShort(previous.date)}):{' '}
+          <span dir="ltr" className="num inline-block">
+            {previous.sets.map((s) => `${formatWeight(s.weight)}×${s.reps}`).join(' · ')}
+          </span>
+        </p>
+      )}
+
+      {(sets.length > 0 || drafting) && (
+        <div className="mt-3 space-y-2">
+          <div className="grid grid-cols-[2.5rem_1fr_1fr_2.75rem] gap-2 text-center text-xs text-muted">
+            <span>المجموعة</span>
+            <span>الوزن (كغ)</span>
+            <span>التكرارات</span>
+            <span />
+          </div>
+          {sets.map((s) => (
+            <SetRow key={s.id} set={s} />
+          ))}
+          {drafting && (
+            <DraftSetRow
+              setNumber={sets.length + 1}
+              onCancel={() => setDrafting(false)}
+              onSave={async (w, r) => {
+                await repo.addSet(exercise.id, w, r);
+                setDrafting(false);
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {!drafting && (
+        <button
+          onClick={addSet}
+          className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line text-primary active:bg-card-2"
+        >
+          <Icon name="plus" size={20} />
+          إضافة مجموعة
+        </button>
+      )}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="حذف التمرين؟"
+        message={
+          <>
+            سيتم حذف <bdi className="font-semibold text-fg">{exercise.name}</bdi> مع {sets.length} مجموعة.
+          </>
+        }
+        confirmLabel="حذف"
+        danger
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void repo.deleteExercise(exercise.id);
+        }}
+      />
+    </section>
+  );
+});

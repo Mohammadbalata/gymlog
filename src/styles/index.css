@@ -1,0 +1,58 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-bg: #101418;
+  --color-card: #1a2229;
+  --color-card-2: #212b33;
+  --color-line: #2a353f;
+  --color-primary: #22c55e;
+  --color-primary-dim: #16a34a;
+  --color-fg: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-danger: #ef4444;
+  /* System fonts only (SF Pro / SF Arabic on iPhone): nothing is downloaded. */
+  --font-sans: system-ui, -apple-system, 'SF Arabic', 'Segoe UI', 'Noto Sans Arabic', Tahoma, sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--color-bg);
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* 16px+ prevents iOS Safari from zooming into focused inputs. */
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    font-size: max(16px, 1em);
+  }
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator {
+    filter: invert(0.7);
+  }
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility pb-nav {
+  /* bottom nav (64px) + home indicator + breathing room */
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
