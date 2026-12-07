@@ -98,14 +98,17 @@ describe('exercises and sets', () => {
     expect((await db.sets.get(s.id))?.weight).toBe(12.5);
   });
 
-  it('finds previous performance for the same exercise name (case-insensitive)', async () => {
+  it('finds previous performance for the same free-text exercise name (case-insensitive)', async () => {
     const old = await repo.getOrCreateWorkoutForDate('2026-12-01');
     const e = await repo.addExercise(old.id, 'Bench Press');
     await repo.addSet(e.id, 40, 12);
-    const prev = await repo.getPreviousPerformance('bench press', '2026-12-06');
+    const ref = { libraryExerciseId: null, name: 'bench press' };
+    expect(await repo.getPreviousPerformance(ref, '2026-12-06')).toBeNull(); // not completed yet
+    await repo.completeWorkout(old.id);
+    const prev = await repo.getPreviousPerformance(ref, '2026-12-06');
     expect(prev?.date).toBe('2026-12-01');
     expect(prev?.sets[0]).toMatchObject({ weight: 40, reps: 12 });
-    expect(await repo.getPreviousPerformance('bench press', '2026-12-01')).toBeNull();
+    expect(await repo.getPreviousPerformance(ref, '2026-12-01')).toBeNull();
     expect(await repo.getExerciseNameSuggestions()).toEqual(['Bench Press']);
   });
 });

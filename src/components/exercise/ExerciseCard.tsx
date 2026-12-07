@@ -3,11 +3,11 @@ import type { ExerciseWithSets } from '../../types';
 import { workoutRepository as repo } from '../../db/workoutRepository';
 import { usePreviousPerformance } from '../../hooks/useWorkoutData';
 import { cleanExerciseName, formatWeight } from '../../utils/validation';
-import { formatDateShort } from '../../utils/date';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Icon } from '../common/Icon';
 import { SetRow } from './SetRow';
 import { DraftSetRow } from './DraftSetRow';
+import { PreviousPerformanceHint } from './PreviousPerformanceHint';
 
 interface Props {
   exercise: ExerciseWithSets;
@@ -20,7 +20,7 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
   const [name, setName] = useState(exercise.name);
   const [drafting, setDrafting] = useState(!!startAdding && exercise.sets.length === 0);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const previous = usePreviousPerformance(exercise.name, workoutDate);
+  const previous = usePreviousPerformance(exercise.libraryExerciseId, exercise.name, workoutDate);
   const { sets } = exercise;
 
   useEffect(() => setName(exercise.name), [exercise.name]);
@@ -33,13 +33,17 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
     else if (clean !== exercise.name) void repo.renameExercise(exercise.id, clean);
   };
 
-  // Fast path: a new set copies the last set (or last session's first set), so
-  // usually only one number needs changing.
+  // Fast path: a new set copies today's previous set, so usually only one number
+  // changes. The first set starts empty, with last time's numbers as placeholders
+  // only: previous performance is never written into today's workout.
   const addSet = () => {
-    const template = sets[sets.length - 1] ?? previous?.sets[0];
-    if (template) void repo.addSet(exercise.id, template.weight, template.reps);
+    const last = sets[sets.length - 1];
+    if (last) void repo.addSet(exercise.id, last.weight, last.reps);
     else setDrafting(true);
   };
+
+  const prevSet = previous?.sets[sets.length];
+  const hint = prevSet ? { weight: formatWeight(prevSet.weight), reps: String(prevSet.reps) } : undefined;
 
   const remove = () => (sets.length ? setConfirmDelete(true) : void repo.deleteExercise(exercise.id));
 
@@ -68,14 +72,7 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
         </button>
       </div>
 
-      {previous && (
-        <p className="mt-1 px-2 text-sm text-muted">
-          آخر مرة ({formatDateShort(previous.date)}):{' '}
-          <span dir="ltr" className="num inline-block">
-            {previous.sets.map((s) => `${formatWeight(s.weight)}×${s.reps}`).join(' · ')}
-          </span>
-        </p>
-      )}
+      <PreviousPerformanceHint previous={previous} />
 
       {(sets.length > 0 || drafting) && (
         <div className="mt-3 space-y-2">
@@ -91,6 +88,7 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
           {drafting && (
             <DraftSetRow
               setNumber={sets.length + 1}
+              hint={hint}
               onCancel={() => setDrafting(false)}
               onSave={async (w, r) => {
                 await repo.addSet(exercise.id, w, r);

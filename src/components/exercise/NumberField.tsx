@@ -5,6 +5,8 @@ interface Props {
   invalid?: boolean;
   label: string;
   decimal?: boolean;
+  /** Greyed hint shown while empty (e.g. last time's value). Never becomes the value. */
+  placeholder?: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
   onFocus?: () => void;
@@ -16,7 +18,7 @@ interface Props {
  * <input type="number"> on iOS (comma decimals, silent empty values, scroll-to-change).
  */
 export const NumberField = forwardRef<HTMLInputElement, Props>(function NumberField(
-  { value, invalid, label, decimal, onChange, onBlur, onFocus, onEnter },
+  { value, invalid, label, decimal, placeholder, onChange, onBlur, onFocus, onEnter },
   ref,
 ) {
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -36,6 +38,7 @@ export const NumberField = forwardRef<HTMLInputElement, Props>(function NumberFi
       aria-label={label}
       aria-invalid={invalid || undefined}
       value={value}
+      placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}
       onKeyDown={onKeyDown}
@@ -43,7 +46,7 @@ export const NumberField = forwardRef<HTMLInputElement, Props>(function NumberFi
         onFocus?.();
         e.currentTarget.select();
       }}
-      className={`num h-12 w-full min-w-0 rounded-xl border bg-bg text-center text-lg font-semibold outline-none transition-colors ${
+      className={`num h-12 w-full min-w-0 rounded-xl border bg-bg text-center text-lg font-semibold outline-none transition-colors placeholder:font-normal placeholder:text-muted/50 ${
         invalid ? 'border-danger text-danger' : 'border-line focus:border-primary'
       }`}
     />

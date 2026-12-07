@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs';
 const weight = (page: Page, n: number) => page.getByLabel(`وزن المجموعة ${n}`);
 const reps = (page: Page, n: number) => page.getByLabel(`تكرارات المجموعة ${n}`);
 
+// Weekday-dependent UI: pin the device clock to a Saturday (PUSH day in the default plan).
+const SATURDAY = new Date('2026-12-05T10:00:00');
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(SATURDAY);
+});
+
 test('full workout flow, persistence, offline use, backup and restore', async ({ page, context }, info) => {
   await page.goto('/');
 
@@ -90,7 +96,8 @@ test('full workout flow, persistence, offline use, backup and restore', async ({
   const file = info.outputPath('backup.json');
   await download.saveAs(file);
   const backup = JSON.parse(readFileSync(file, 'utf8'));
-  expect(backup).toMatchObject({ app: 'gymlog', schemaVersion: 1 });
+  expect(backup).toMatchObject({ app: 'gymlog', schemaVersion: 2 });
+  expect(backup.schedule).toHaveLength(7);
   expect(backup.sets).toHaveLength(4);
   await page.screenshot({ path: info.outputPath('04-settings.png'), fullPage: true });
 
@@ -131,20 +138,20 @@ test('previous workout can be opened, edited and deleted with confirmation', asy
   await page.getByLabel('التكرارات', { exact: true }).fill('5');
   await page.getByRole('button', { name: 'حفظ المجموعة' }).click();
 
-  // Move it to an earlier date, so it becomes a historical workout
+  // Move it to an earlier date and finish it, so it becomes completed history
   await page.locator('input[type=date]').fill('2026-11-01');
   await expect(page.getByRole('heading', { name: 'تمرين', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'إنهاء التمرين' }).click();
 
-  // Today: the same exercise shows last time's numbers, and a new set copies them
-  await page.goto('/');
+  // Today: the same exercise shows last time's numbers as a hint only
   await page.getByRole('button', { name: /ابدأ التمرين/ }).click();
   await page.getByRole('button', { name: 'إضافة تمرين' }).click();
   await page.locator('form input').fill('deadlift');
   await page.getByRole('button', { name: 'إضافة', exact: true }).click();
-  await expect(page.getByText(/آخر مرة/)).toContainText('100×5');
-  await page.getByRole('button', { name: 'إلغاء' }).click();
-  await page.getByRole('button', { name: 'إضافة مجموعة' }).click();
-  await expect(weight(page, 1)).toHaveValue('100');
+  await expect(page.getByLabel('الأداء السابق')).toContainText('100×5');
+  await expect(page.getByLabel('الوزن', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('الوزن', { exact: true })).toHaveAttribute('placeholder', '100');
+  await expect(page.getByLabel('التكرارات', { exact: true })).toHaveAttribute('placeholder', '5');
 
   await page.goto('/#/history');
   await expect(page.locator('main li')).toHaveCount(2);

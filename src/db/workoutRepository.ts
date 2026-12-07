@@ -4,15 +4,35 @@ import type {
   Exercise,
   ExerciseSet,
   ExerciseWithSets,
+  PreviousPerformance,
   Workout,
   WorkoutDetail,
   WorkoutSummary,
+  WorkoutTemplate,
 } from '../types';
 import { newId } from '../utils/id';
 import { isDateKey } from '../utils/date';
 import { cleanExerciseName, isValidReps, isValidWeight } from '../utils/validation';
+import { ValidationError } from './errors';
 
-export class ValidationError extends Error {}
+export { ValidationError };
+
+/** A new, open session. Template fields are snapshots, so later template edits never reach it. */
+function newSession(date: string, template: WorkoutTemplate | null): Workout {
+  const now = Date.now();
+  return {
+    id: newId(),
+    date,
+    status: 'in_progress',
+    startedAt: now,
+    completedAt: null,
+    templateId: template?.id ?? null,
+    templateNameSnapshot: template?.name ?? null,
+    categorySnapshot: template?.category ?? null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
 
 /**
  * All reads and writes of workout data go through here, so UI components never
@@ -27,6 +47,23 @@ export function createWorkoutRepository(db: GymLogDB) {
   }
 
   const sortSets = (sets: ExerciseSet[]) => sets.sort((a, b) => a.setNumber - b.setNumber);
+
+  /** Copies a template's exercises into a session in template order, as name snapshots. */
+  async function copyTemplateExercises(workoutId: string, templateId: string) {
+    const items = await db.templateExercises
+      .where('[templateId+order]')
+      .between([templateId, Dexie.minKey], [templateId, Dexie.maxKey])
+      .toArray();
+    const library = await db.libraryExercises.bulkGet(items.map((i) => i.exerciseId));
+    const now = Date.now();
+    const rows: Exercise[] = [];
+    items.forEach((_item, i) => {
+      const lib = library[i];
+      if (!lib) return; // removed from the library since: skip
+      rows.push({ id: newId(), workoutId, name: lib.name, libraryExerciseId: lib.id, order: rows.length + 1, createdAt: now });
+    });
+    await db.exercises.bulkAdd(rows);
+  }
 
   return {
     getWorkout: (id: string) => db.workouts.get(id),
@@ -45,12 +82,79 @@ export function createWorkoutRepository(db: GymLogDB) {
       return db.transaction('rw', db.workouts, async () => {
         const existing = await db.workouts.where('date').equals(date).first();
         if (existing) return existing;
-        const now = Date.now();
-        const workout: Workout = { id: newId(), date, createdAt: now, updatedAt: now };
+        const workout = newSession(date, null);
         await db.workouts.add(workout);
         return workout;
       });
     },
+
+    /**
+     * Starts the session for `date` from a template (or as a free workout when
+     * `templateId` is null). If that day already has a session, it is returned
+     * unchanged (`resumed: true`), so a second tap never creates a duplicate.
+     * Exercises are copied from the template in order, with name snapshots.
+     */
+    async startWorkout(date: string, templateId: string | null): Promise<{ workout: Workout; resumed: boolean }> {
+      if (!isDateKey(date)) throw new ValidationError('تاريخ غير صالح');
+      return db.transaction(
+        'rw',
+        [db.workouts, db.exercises, db.templates, db.templateExercises, db.libraryExercises],
+        async () => {
+          const existing = await db.workouts.where('date').equals(date).first();
+          if (existing) return { workout: existing, resumed: true };
+          const template = templateId ? await db.templates.get(templateId) : null;
+          if (templateId && !template) throw new ValidationError('القالب غير موجود');
+          const workout = newSession(date, template ?? null);
+          await db.workouts.add(workout);
+          if (template) await copyTemplateExercises(workout.id, template.id);
+          return { workout, resumed: false };
+        },
+      );
+    },
+
+    /**
+     * Switches a session that has no recorded sets yet to another template (or to a
+     * free workout). Refused once any set exists, so recorded work is never discarded.
+     */
+    async applyTemplate(workoutId: string, templateId: string | null): Promise<void> {
+      await db.transaction(
+        'rw',
+        [db.workouts, db.exercises, db.sets, db.templates, db.templateExercises, db.libraryExercises],
+        async () => {
+          if (!(await db.workouts.get(workoutId))) throw new ValidationError('التمرين غير موجود');
+          const exerciseIds = (await db.exercises.where('workoutId').equals(workoutId).primaryKeys()) as string[];
+          if (exerciseIds.length && (await db.sets.where('exerciseId').anyOf(exerciseIds).count()) > 0)
+            throw new ValidationError('هذا التمرين يحتوي على مجموعات مسجّلة، لا يمكن تغيير القالب.');
+          const template = templateId ? await db.templates.get(templateId) : null;
+          if (templateId && !template) throw new ValidationError('القالب غير موجود');
+          await db.exercises.bulkDelete(exerciseIds);
+          await db.workouts.update(workoutId, {
+            templateId: template?.id ?? null,
+            templateNameSnapshot: template?.name ?? null,
+            categorySnapshot: template?.category ?? null,
+            updatedAt: Date.now(),
+          });
+          if (template) await copyTemplateExercises(workoutId, template.id);
+        },
+      );
+    },
+
+    async completeWorkout(workoutId: string): Promise<void> {
+      const now = Date.now();
+      await db.workouts.update(workoutId, { status: 'completed', completedAt: now, updatedAt: now });
+    },
+
+    async reopenWorkout(workoutId: string): Promise<void> {
+      await db.workouts.update(workoutId, { status: 'in_progress', completedAt: null, updatedAt: Date.now() });
+    },
+
+    /** Open sessions, newest first. */
+    listInProgress: () =>
+      db.workouts
+        .where('status')
+        .equals('in_progress')
+        .toArray()
+        .then((list) => list.sort((a, b) => b.date.localeCompare(a.date))),
 
     async changeWorkoutDate(workoutId: string, date: string): Promise<void> {
       if (!isDateKey(date)) throw new ValidationError('تاريخ غير صالح');
@@ -123,11 +227,16 @@ export function createWorkoutRepository(db: GymLogDB) {
       });
     },
 
+    /**
+     * Adds an exercise to a session. It is linked to the library exercise with the same
+     * name (ignoring case) when there is one, so its history is tracked by id.
+     */
     async addExercise(workoutId: string, rawName: string): Promise<Exercise> {
       const name = cleanExerciseName(rawName);
       if (!name) throw new ValidationError('اسم التمرين مطلوب');
-      return db.transaction('rw', db.workouts, db.exercises, async () => {
+      return db.transaction('rw', db.workouts, db.exercises, db.libraryExercises, async () => {
         if (!(await db.workouts.get(workoutId))) throw new ValidationError('التمرين غير موجود');
+        const lib = await db.libraryExercises.where('name').equalsIgnoreCase(name).first();
         const last = await db.exercises
           .where('[workoutId+order]')
           .between([workoutId, Dexie.minKey], [workoutId, Dexie.maxKey])
@@ -135,7 +244,8 @@ export function createWorkoutRepository(db: GymLogDB) {
         const exercise: Exercise = {
           id: newId(),
           workoutId,
-          name,
+          name: lib?.name ?? name,
+          libraryExerciseId: lib?.id ?? null,
           order: (last?.order ?? 0) + 1,
           createdAt: Date.now(),
         };
@@ -145,11 +255,16 @@ export function createWorkoutRepository(db: GymLogDB) {
       });
     },
 
+    /**
+     * Edits the recorded name of a session entry (never the library). If the new name
+     * matches a library exercise, the entry is linked to it; otherwise its link is kept.
+     */
     async renameExercise(exerciseId: string, rawName: string): Promise<void> {
       const name = cleanExerciseName(rawName);
       if (!name) throw new ValidationError('اسم التمرين مطلوب');
-      await db.transaction('rw', db.workouts, db.exercises, async () => {
-        await db.exercises.update(exerciseId, { name });
+      await db.transaction('rw', db.workouts, db.exercises, db.libraryExercises, async () => {
+        const lib = await db.libraryExercises.where('name').equalsIgnoreCase(name).first();
+        await db.exercises.update(exerciseId, lib ? { name, libraryExerciseId: lib.id } : { name });
         await touchByExercise(exerciseId);
       });
     },
@@ -175,6 +290,7 @@ export function createWorkoutRepository(db: GymLogDB) {
           reps,
           setNumber: count + 1,
           createdAt: Date.now(),
+          updatedAt: Date.now(),
         };
         await db.sets.add(set);
         await touchByExercise(exerciseId);
@@ -188,7 +304,7 @@ export function createWorkoutRepository(db: GymLogDB) {
       await db.transaction('rw', db.workouts, db.exercises, db.sets, async () => {
         const set = await db.sets.get(setId);
         if (!set) return;
-        await db.sets.update(setId, patch);
+        await db.sets.update(setId, { ...patch, updatedAt: Date.now() });
         await touchByExercise(set.exerciseId);
       });
     },
@@ -207,35 +323,67 @@ export function createWorkoutRepository(db: GymLogDB) {
       });
     },
 
-    /** Distinct exercise names used before, most recent first. Used for autocomplete only. */
-    async getExerciseNameSuggestions(limit = 100): Promise<string[]> {
-      const all = await db.exercises.orderBy('createdAt').reverse().toArray();
+    /** Library names first, then other names used before (most recent first). For autocomplete only. */
+    async getExerciseNameSuggestions(limit = 150): Promise<string[]> {
+      const [library, all] = await Promise.all([
+        db.libraryExercises.toArray(),
+        db.exercises.orderBy('createdAt').reverse().toArray(),
+      ]);
       const seen = new Set<string>();
       const out: string[] = [];
-      for (const e of all) {
-        const key = e.name.toLocaleLowerCase();
+      for (const name of [...library.map((l) => l.name), ...all.map((e) => e.name)]) {
+        const key = name.toLocaleLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push(e.name);
+        out.push(name);
         if (out.length >= limit) break;
       }
       return out;
     },
 
-    /** Sets from the most recent *earlier* workout with an exercise of the same name. */
-    async getPreviousPerformance(name: string, beforeDate: string): Promise<{ date: string; sets: ExerciseSet[] } | null> {
-      const matches = await db.exercises.where('name').equalsIgnoreCase(name.trim()).toArray();
-      if (!matches.length) return null;
-      const workouts = await db.workouts.bulkGet([...new Set(matches.map((m) => m.workoutId))]);
-      const dateOf = new Map(workouts.filter((w): w is Workout => !!w).map((w) => [w.id, w.date]));
-      const candidates = matches
-        .filter((m) => (dateOf.get(m.workoutId) ?? '') < beforeDate)
-        .sort((a, b) => (dateOf.get(b.workoutId)! > dateOf.get(a.workoutId)! ? 1 : -1) || b.order - a.order);
-      for (const ex of candidates) {
-        const sets = await db.sets.where('exerciseId').equals(ex.id).toArray();
-        if (sets.length) return { date: dateOf.get(ex.workoutId)!, sets: sortSets(sets) };
-      }
-      return null;
+    /**
+     * Sets of this exercise from the most recent *completed* session dated before
+     * `beforeDate`. Read-only: nothing here writes to the current session.
+     *  - A linked entry matches by stable library id, so renames keep their history and
+     *    every template shares it. Legacy entries recorded before the library existed
+     *    (no id) still match by name.
+     *  - A free-text entry matches by name, ignoring case.
+     */
+    async getPreviousPerformance(
+      ref: { libraryExerciseId: string | null; name: string },
+      beforeDate: string,
+    ): Promise<PreviousPerformance | null> {
+      return db.transaction('r', db.workouts, db.exercises, db.sets, db.libraryExercises, async () => {
+        let matches: Exercise[];
+        if (ref.libraryExerciseId) {
+          const lib = await db.libraryExercises.get(ref.libraryExerciseId);
+          const names = [...new Set([ref.name, lib?.name].filter((n): n is string => !!n).map((n) => n.trim()))];
+          const [linked, legacy] = await Promise.all([
+            db.exercises.where('libraryExerciseId').equals(ref.libraryExerciseId).toArray(),
+            db.exercises
+              .where('name')
+              .anyOfIgnoreCase(names)
+              .filter((e) => !e.libraryExerciseId)
+              .toArray(),
+          ]);
+          matches = [...linked, ...legacy];
+        } else {
+          matches = await db.exercises.where('name').equalsIgnoreCase(ref.name.trim()).toArray();
+        }
+        if (!matches.length) return null;
+        const workouts = await db.workouts.bulkGet([...new Set(matches.map((m) => m.workoutId))]);
+        const done = new Map(
+          workouts.filter((w): w is Workout => !!w && w.status === 'completed' && w.date < beforeDate).map((w) => [w.id, w]),
+        );
+        const candidates = matches
+          .filter((m) => done.has(m.workoutId))
+          .sort((a, b) => done.get(b.workoutId)!.date.localeCompare(done.get(a.workoutId)!.date) || b.order - a.order);
+        for (const ex of candidates) {
+          const sets = await db.sets.where('exerciseId').equals(ex.id).toArray();
+          if (sets.length) return { workoutId: ex.workoutId, date: done.get(ex.workoutId)!.date, sets: sortSets(sets) };
+        }
+        return null;
+      });
     },
   };
 }

@@ -15,7 +15,15 @@
 }
 
 @layer base {
+  :root {
+    /* Bottom nav bar height (without the home-indicator inset). Everything that must
+       clear the nav derives from these two values. */
+    --nav-h: 4rem;
+    --nav-total: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
   html {
+    /* Inputs scrolled into view (focus, keyboard) stop above the fixed nav. */
+    scroll-padding-bottom: calc(var(--nav-total) + 1rem);
     background: var(--color-bg);
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
@@ -50,8 +58,11 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 @utility pb-nav {
-  /* bottom nav (64px) + home indicator + breathing room */
-  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  /* bottom nav + home indicator + breathing room, so the last control is never covered */
+  padding-bottom: calc(var(--nav-total) + 1.5rem);
+}
+@utility h-nav {
+  height: var(--nav-h);
 }
 @utility num {
   font-variant-numeric: tabular-nums;

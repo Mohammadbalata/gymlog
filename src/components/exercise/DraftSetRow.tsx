@@ -5,12 +5,14 @@ import { NumberField } from './NumberField';
 
 interface Props {
   setNumber: number;
+  /** Last time's values for this set, shown as placeholders only. */
+  hint?: { weight: string; reps: string };
   onSave: (weight: number, reps: number) => Promise<void>;
   onCancel: () => void;
 }
 
-/** Entry row for the first set of an exercise: saved only once both values are valid. */
-export function DraftSetRow({ setNumber, onSave, onCancel }: Props) {
+/** Entry row for a new set: saved only once both values are valid. */
+export function DraftSetRow({ setNumber, hint, onSave, onCancel }: Props) {
   const [weight, setWeight] = useState('');
   const [reps, setReps] = useState('');
   const [touched, setTouched] = useState(false);
@@ -35,6 +37,7 @@ export function DraftSetRow({ setNumber, onSave, onCancel }: Props) {
         ref={weightRef}
         label="الوزن"
         decimal
+        placeholder={hint?.weight}
         value={weight}
         invalid={touched && w === null}
         onChange={setWeight}
@@ -43,6 +46,7 @@ export function DraftSetRow({ setNumber, onSave, onCancel }: Props) {
       <NumberField
         ref={repsRef}
         label="التكرارات"
+        placeholder={hint?.reps}
         value={reps}
         invalid={touched && r === null}
         onChange={setReps}
