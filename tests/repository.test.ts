@@ -58,6 +58,23 @@ describe('workouts', () => {
 });
 
 describe('exercises and sets', () => {
+  it('reorders a session\'s exercises and ignores invalid orders', async () => {
+    const w = await repo.getOrCreateWorkoutForDate('2026-12-06');
+    const a = await repo.addExercise(w.id, 'A');
+    const b = await repo.addExercise(w.id, 'B');
+    const c = await repo.addExercise(w.id, 'C');
+    const order = async () => (await repo.getWorkoutDetail(w.id))!.exercises.map((e) => e.name);
+
+    await repo.reorderExercises(w.id, [c.id, a.id, b.id]);
+    expect(await order()).toEqual(['C', 'A', 'B']);
+    await repo.reorderExercises(w.id, [a.id, b.id]);
+    await repo.reorderExercises(w.id, [a.id, b.id, 'other']);
+    expect(await order()).toEqual(['C', 'A', 'B']);
+    // New exercises still go to the end
+    await repo.addExercise(w.id, 'D');
+    expect(await order()).toEqual(['C', 'A', 'B', 'D']);
+  });
+
   it('runs the full workout flow: add, edit, delete, renumber', async () => {
     const w = await repo.getOrCreateWorkoutForDate('2026-12-06');
     const bench = await repo.addExercise(w.id, '  Bench   Press ');

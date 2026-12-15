@@ -13,6 +13,7 @@ import { Button } from '../components/common/Button';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { Icon } from '../components/common/Icon';
 import { Sheet } from '../components/common/Sheet';
+import { SortableList } from '../components/common/SortableList';
 import { CategoryBadge } from '../components/ppl/CategoryBadge';
 import { CategoryPicker } from '../components/ppl/CategoryPicker';
 
@@ -227,29 +228,30 @@ export function TemplateEditPage({ id }: { id: string }) {
               أضف تمارين من «تماريني» بالترتيب الذي تؤديها به.
             </p>
           )}
-          <ol className="space-y-2">
-            {items.map(({ item, exercise }, i) => (
-              <li key={item.id} className="flex min-h-14 items-center gap-2 rounded-2xl border border-line bg-card ps-4 pe-1">
+          <SortableList
+            as="ol"
+            className="space-y-2"
+            items={items}
+            getId={({ item }) => item.id}
+            onReorder={(ids) => tpl.reorderItems(id, ids)}
+            renderItem={({ item, exercise }, i, handle, dragging) => (
+              <div
+                className={`flex min-h-14 items-center gap-1 rounded-2xl border bg-card pe-1 ${
+                  dragging ? 'border-primary' : 'border-line'
+                }`}
+              >
+                <button
+                  {...handle}
+                  data-drag-handle
+                  aria-label={`اسحب لإعادة ترتيب ${exercise?.name ?? 'التمرين'}`}
+                  className="flex h-14 w-11 shrink-0 items-center justify-center rounded-s-2xl text-muted active:bg-card-2"
+                >
+                  <Icon name="grip" size={20} strokeWidth={3} />
+                </button>
                 <span className="num w-5 shrink-0 text-center font-semibold text-muted">{i + 1}</span>
-                <bdi className={`min-w-0 flex-1 truncate ${exercise ? '' : 'text-muted italic'}`}>
+                <bdi className={`min-w-0 flex-1 truncate ps-1 ${exercise ? '' : 'text-muted italic'}`}>
                   {exercise?.name ?? 'تمرين محذوف'}
                 </bdi>
-                <button
-                  onClick={() => void tpl.moveItem(item.id, -1)}
-                  disabled={i === 0}
-                  aria-label={`تحريك ${exercise?.name ?? ''} لأعلى`}
-                  className="flex size-11 items-center justify-center rounded-full text-muted active:bg-card-2 disabled:opacity-25"
-                >
-                  <Icon name="up" size={20} />
-                </button>
-                <button
-                  onClick={() => void tpl.moveItem(item.id, 1)}
-                  disabled={i === items.length - 1}
-                  aria-label={`تحريك ${exercise?.name ?? ''} لأسفل`}
-                  className="flex size-11 items-center justify-center rounded-full text-muted active:bg-card-2 disabled:opacity-25"
-                >
-                  <Icon name="down" size={20} />
-                </button>
                 <button
                   onClick={() => void tpl.removeItem(item.id)}
                   aria-label={`إزالة ${exercise?.name ?? ''} من القالب`}
@@ -257,9 +259,12 @@ export function TemplateEditPage({ id }: { id: string }) {
                 >
                   <Icon name="close" size={20} />
                 </button>
-              </li>
-            ))}
-          </ol>
+              </div>
+            )}
+          />
+          {items.length > 1 && (
+            <p className="mt-2 px-1 text-xs text-muted">اسحب من المقبض لتغيير ترتيب التمارين.</p>
+          )}
           <Button variant="primary" className="mt-3 w-full text-lg" onClick={() => setPicking(true)}>
             <Icon name="plus" />
             إضافة تمرين للقالب

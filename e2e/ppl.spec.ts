@@ -5,6 +5,48 @@ const reps = (page: Page, n: number) => page.getByLabel(`تكرارات المج
 const nav = (page: Page) => page.getByRole('navigation', { name: 'التنقل' });
 const card = (page: Page, i: number) => page.locator('main section').nth(i);
 
+/**
+ * Drags an item by its handle until the pointer is over the top part of `target`. When the
+ * target is above the screen, the pointer waits at the top edge so the list auto-scrolls.
+ */
+async function dragOnto(page: Page, handle: string, target: ReturnType<Page['locator']>) {
+  const grip = page.getByRole('button', { name: handle });
+  await grip.scrollIntoViewIfNeeded();
+  const from = (await grip.boundingBox())!;
+  const x = from.x + from.width / 2;
+  await page.mouse.move(x, from.y + from.height / 2);
+  await page.mouse.down();
+  let to = (await target.boundingBox())!;
+  for (let i = 0; i < 100 && to.y < 2; i++) {
+    await page.mouse.move(x, 5, { steps: 2 });
+    await page.waitForTimeout(30);
+    to = (await target.boundingBox())!;
+  }
+  await page.mouse.move(x, to.y + 4, { steps: 12 });
+  await page.mouse.up();
+}
+
+/** Exercise names of the open workout, read from IndexedDB in saved order. */
+const savedOrder = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const workoutId = location.hash.split('/').pop();
+        const open = indexedDB.open('gymlog');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const req = open.result.transaction('exercises').objectStore('exercises').getAll();
+          req.onsuccess = () => {
+            open.result.close();
+            const rows = req.result as { workoutId: string; name: string; order: number }[];
+            resolve(rows.filter((r) => r.workoutId === workoutId).sort((a, b) => a.order - b.order).map((r) => r.name));
+          };
+        };
+      }),
+  );
+
+const values = (l: ReturnType<Page['locator']>) => l.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+
 async function addLibraryExercise(page: Page, name: string, category: 'PUSH' | 'PULL' | 'LEGS') {
   await page.getByRole('button', { name: 'إضافة تمرين' }).click();
   await page.getByLabel('اسم التمرين').fill(name);
@@ -71,7 +113,10 @@ test('PPL: library → template → weekday suggestion → logging → previous 
   await picker.getByRole('button', { name: 'تم' }).click();
   const items = page.locator('main ol li');
   await expect(items).toHaveText([/Bench Press/, /رفرفة جانبي/, /Triceps Pushdown/]);
-  await page.getByRole('button', { name: 'تحريك Triceps Pushdown لأعلى' }).click();
+  // Drag and drop: Triceps Pushdown onto the first slot, then back with the keyboard
+  await dragOnto(page, 'اسحب لإعادة ترتيب Triceps Pushdown', items.nth(0));
+  await expect(items).toHaveText([/Triceps Pushdown/, /Bench Press/, /رفرفة جانبي/]);
+  await page.getByRole('button', { name: 'اسحب لإعادة ترتيب Triceps Pushdown' }).press('ArrowDown');
   await expect(items).toHaveText([/Bench Press/, /Triceps Pushdown/, /رفرفة جانبي/]);
   await page.screenshot({ path: info.outputPath('02-template.png'), fullPage: true });
 
@@ -117,6 +162,17 @@ test('PPL: library → template → weekday suggestion → logging → previous 
   await page.goto('/');
   await page.getByRole('button', { name: /متابعة تمرين اليوم/ }).click();
   await expect(weight(page, 2)).toHaveValue('42.5');
+  // Reorder the day's exercises by dragging; the order is saved
+  await dragOnto(page, 'اسحب لإعادة ترتيب رفرفة جانبي', card(page, 0));
+  await expect.poll(() => values(names)).toEqual(['رفرفة جانبي', 'Bench Press', 'Triceps Pushdown']);
+  await expect.poll(() => savedOrder(page)).toEqual(['رفرفة جانبي', 'Bench Press', 'Triceps Pushdown']);
+  await page.reload();
+  await expect.poll(() => values(names)).toEqual(['رفرفة جانبي', 'Bench Press', 'Triceps Pushdown']);
+  const lateral = page.getByRole('button', { name: 'اسحب لإعادة ترتيب رفرفة جانبي' });
+  await lateral.press('ArrowDown');
+  await expect.poll(() => values(names)).toEqual(['Bench Press', 'رفرفة جانبي', 'Triceps Pushdown']);
+  await lateral.press('ArrowDown');
+  await expect.poll(() => values(names)).toEqual(['Bench Press', 'Triceps Pushdown', 'رفرفة جانبي']);
   // Unfinished workouts are not "previous performance"
   await page.getByRole('button', { name: 'إنهاء التمرين' }).click();
   await expect(page.getByRole('button', { name: /عرض تمرين اليوم/ })).toBeVisible();
@@ -126,6 +182,7 @@ test('PPL: library → template → weekday suggestion → logging → previous 
   await page.getByRole('button', { name: 'Bench Press' }).click();
   await page.getByRole('dialog').getByLabel('اسم التمرين').fill('Barbell Bench');
   await page.getByRole('dialog').getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0); // saved before going offline
 
   // Make sure the app is cached, then go offline for the next session
   await page.evaluate(async () => {

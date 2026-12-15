@@ -5,6 +5,7 @@ import { usePreviousPerformance } from '../../hooks/useWorkoutData';
 import { cleanExerciseName, formatWeight } from '../../utils/validation';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Icon } from '../common/Icon';
+import type { DragHandleProps } from '../common/SortableList';
 import { SetRow } from './SetRow';
 import { DraftSetRow } from './DraftSetRow';
 import { PreviousPerformanceHint } from './PreviousPerformanceHint';
@@ -14,9 +15,12 @@ interface Props {
   workoutDate: string;
   /** Open the first-set entry row immediately (right after the exercise is created). */
   startAdding?: boolean;
+  /** Drag handle for reordering the session's exercises; no handle when absent. */
+  dragHandle?: DragHandleProps;
+  dragging?: boolean;
 }
 
-export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, startAdding }: Props) {
+export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, startAdding, dragHandle, dragging }: Props) {
   const [name, setName] = useState(exercise.name);
   const [drafting, setDrafting] = useState(!!startAdding && exercise.sets.length === 0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -48,8 +52,18 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
   const remove = () => (sets.length ? setConfirmDelete(true) : void repo.deleteExercise(exercise.id));
 
   return (
-    <section className="rounded-3xl border border-line bg-card p-4">
+    <section className={`rounded-3xl border bg-card p-4 ${dragging ? 'border-primary' : 'border-line'}`}>
       <div className="flex items-center gap-2">
+        {dragHandle && (
+          <button
+            {...dragHandle}
+            data-drag-handle
+            aria-label={`اسحب لإعادة ترتيب ${exercise.name}`}
+            className="-ms-2 flex h-11 w-9 shrink-0 items-center justify-center rounded-xl text-muted active:bg-card-2"
+          >
+            <Icon name="grip" size={20} strokeWidth={3} />
+          </button>
+        )}
         <input
           value={name}
           dir="auto"

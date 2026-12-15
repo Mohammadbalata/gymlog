@@ -123,6 +123,21 @@ export function createTemplateRepository(db: GymLogDB) {
       });
     },
 
+    /**
+     * Puts a template's exercises in the given order (drag and drop). `orderedIds` must
+     * be exactly the template's current item ids; otherwise nothing changes.
+     */
+    async reorderItems(templateId: string, orderedIds: string[]): Promise<void> {
+      await db.transaction('rw', db.templates, db.templateExercises, async () => {
+        const items = await itemsOf(templateId);
+        const byId = new Map(items.map((i) => [i.id, i]));
+        if (orderedIds.length !== items.length || new Set(orderedIds).size !== items.length) return;
+        if (!orderedIds.every((id) => byId.has(id))) return;
+        await renumber(orderedIds.map((id) => byId.get(id)!));
+        await touch(templateId);
+      });
+    },
+
     /** Copies name (with a suffix), category and exercises. The copy gets no weekdays. */
     async duplicate(id: string): Promise<WorkoutTemplate> {
       return db.transaction('rw', db.templates, db.templateExercises, async () => {

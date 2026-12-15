@@ -256,6 +256,23 @@ export function createWorkoutRepository(db: GymLogDB) {
     },
 
     /**
+     * Puts a session's exercises in the given order (drag and drop). `orderedIds` must be
+     * exactly the session's current exercise ids; otherwise nothing changes.
+     */
+    async reorderExercises(workoutId: string, orderedIds: string[]): Promise<void> {
+      await db.transaction('rw', db.workouts, db.exercises, async () => {
+        const rows = await db.exercises.where('workoutId').equals(workoutId).toArray();
+        const byId = new Map(rows.map((e) => [e.id, e]));
+        if (orderedIds.length !== rows.length || new Set(orderedIds).size !== rows.length) return;
+        if (!orderedIds.every((id) => byId.has(id))) return;
+        await Promise.all(
+          orderedIds.map((id, i) => (byId.get(id)!.order !== i + 1 ? db.exercises.update(id, { order: i + 1 }) : null)),
+        );
+        await touchWorkout(workoutId);
+      });
+    },
+
+    /**
      * Edits the recorded name of a session entry (never the library). If the new name
      * matches a library exercise, the entry is linked to it; otherwise its link is kept.
      */

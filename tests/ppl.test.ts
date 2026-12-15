@@ -87,6 +87,16 @@ describe('templates', () => {
     expect(await names(t.id)).toEqual(['Bench Press', 'رفرفة جانبي', 'Incline Dumbbell Press']);
 
     items = (await tpl.getDetail(t.id))!.items;
+    const ids = items.map((i) => i.item.id);
+    await tpl.reorderItems(t.id, [ids[2]!, ids[0]!, ids[1]!]);
+    expect(await names(t.id)).toEqual(['Incline Dumbbell Press', 'Bench Press', 'رفرفة جانبي']);
+    await tpl.reorderItems(t.id, [ids[0]!, ids[1]!]); // incomplete list: ignored
+    await tpl.reorderItems(t.id, [ids[0]!, ids[0]!, ids[1]!]); // duplicates: ignored
+    expect(await names(t.id)).toEqual(['Incline Dumbbell Press', 'Bench Press', 'رفرفة جانبي']);
+    await tpl.reorderItems(t.id, ids);
+    expect((await tpl.getDetail(t.id))!.items.map((i) => i.item.order)).toEqual([1, 2, 3]);
+
+    items = (await tpl.getDetail(t.id))!.items;
     await tpl.removeItem(items[0]!.item.id);
     expect(await names(t.id)).toEqual(['رفرفة جانبي', 'Incline Dumbbell Press']);
     expect((await tpl.getDetail(t.id))!.items.map((i) => i.item.order)).toEqual([1, 2]);

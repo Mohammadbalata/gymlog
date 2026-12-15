@@ -8,6 +8,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { Button } from '../components/common/Button';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { Icon } from '../components/common/Icon';
+import { SortableList } from '../components/common/SortableList';
 import { ExerciseCard } from '../components/exercise/ExerciseCard';
 import { AddExerciseForm } from '../components/workout/AddExerciseForm';
 import { CategoryBadge } from '../components/ppl/CategoryBadge';
@@ -90,11 +91,21 @@ export function WorkoutPage({ id }: { id: string }) {
           )}
         </div>
 
-        <div className="space-y-3">
-          {exercises.map((ex) => (
-            <ExerciseCard key={ex.id} exercise={ex} workoutDate={workout.date} startAdding={ex.id === justAdded} />
-          ))}
-        </div>
+        <SortableList
+          className="space-y-3"
+          items={exercises}
+          getId={(ex) => ex.id}
+          onReorder={(ids) => repo.reorderExercises(workout.id, ids)}
+          renderItem={(ex, _i, handle, dragging) => (
+            <ExerciseCard
+              exercise={ex}
+              workoutDate={workout.date}
+              startAdding={ex.id === justAdded}
+              dragHandle={exercises.length > 1 ? handle : undefined}
+              dragging={dragging}
+            />
+          )}
+        />
 
         {exercises.length === 0 && (
           <p className="mb-4 rounded-3xl border border-dashed border-line p-6 text-center text-muted">
