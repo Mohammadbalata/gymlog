@@ -8,7 +8,11 @@ import pkg from './package.json' with { type: 'json' };
 export default defineConfig({
   // Relative base + hash routing: works from any host path, with no server rewrites.
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    // Changes on every build, so Settings shows which deployment is running.
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     react(),
     tailwindcss(),

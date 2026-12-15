@@ -5,6 +5,7 @@ import { backupService, BackupValidationError, parseBackupText } from '../db/bac
 import type { BackupFile } from '../types';
 import { saveBackupFile } from '../utils/backupFile';
 import { formatTimestamp } from '../utils/date';
+import { checkForUpdate, reloadApp } from '../utils/appUpdate';
 import { getLastBackupAt, isStoragePersisted, requestPersistentStorage, setLastBackupAt } from '../utils/storage';
 import { Page } from '../components/layout/Page';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -20,6 +21,48 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="mb-2 px-1 text-sm font-semibold text-muted">{title}</h2>
       <div className="rounded-3xl border border-line bg-card p-4">{children}</div>
     </section>
+  );
+}
+
+type UpdateState = 'idle' | 'checking' | 'updating' | 'latest' | 'offline' | 'error';
+
+/** Checks for a newer deployed version and reloads into it. */
+function UpdateSection() {
+  const [state, setState] = useState<UpdateState>('idle');
+
+  const run = async () => {
+    setState('checking');
+    try {
+      const result = await checkForUpdate();
+      if (result === 'updated') {
+        setState('updating');
+        reloadApp();
+      } else if (result === 'latest') setState('latest');
+      else if (result === 'offline') setState('offline');
+      else setState('error');
+    } catch {
+      setState('error');
+    }
+  };
+
+  const busy = state === 'checking' || state === 'updating';
+  const message: Partial<Record<UpdateState, { text: string; ok: boolean }>> = {
+    latest: { text: 'أنت تستخدم آخر إصدار ✓', ok: true },
+    offline: { text: 'لا يوجد اتصال بالإنترنت. اتصل وحاول مرة أخرى.', ok: false },
+    error: { text: 'تعذّر التحديث. حاول مرة أخرى لاحقاً.', ok: false },
+  };
+  const note = message[state];
+
+  return (
+    <Section title="التحديثات">
+      <Button variant="primary" className="w-full" onClick={() => void run()} disabled={busy}>
+        <Icon name="refresh" size={20} className={busy ? 'animate-spin' : undefined} />
+        {state === 'checking' ? 'جارٍ البحث عن تحديث…' : state === 'updating' ? 'جارٍ التحديث…' : 'تحديث التطبيق'}
+      </Button>
+      <p role="status" className={`mt-3 text-sm ${note ? (note.ok ? 'text-primary' : 'text-danger') : 'text-muted'}`}>
+        {note?.text ?? 'يبحث عن إصدار أحدث ويثبّته فوراً. بياناتك لا تتأثر.'}
+      </p>
+    </Section>
   );
 }
 
@@ -159,8 +202,11 @@ export function SettingsPage() {
           </div>
         </Section>
 
+        <UpdateSection />
+
         <Section title="معلومات التطبيق">
           <InfoRow label="الإصدار" value={__APP_VERSION__} />
+          <InfoRow label="تاريخ البناء" value={formatTimestamp(Date.parse(__BUILD_TIME__))} />
           <InfoRow label="الجلسات" value={counts?.workouts ?? '…'} />
           <InfoRow label="التمارين المسجّلة" value={counts?.exercises ?? '…'} />
           <InfoRow label="المجموعات" value={counts?.sets ?? '…'} />
