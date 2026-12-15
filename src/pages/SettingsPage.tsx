@@ -6,6 +6,7 @@ import type { BackupFile } from '../types';
 import { saveBackupFile } from '../utils/backupFile';
 import { formatTimestamp } from '../utils/date';
 import { checkForUpdate, reloadApp } from '../utils/appUpdate';
+import { REST_OPTIONS, setRestSeconds, useRestSeconds } from '../utils/restTimer';
 import { getLastBackupAt, isStoragePersisted, requestPersistentStorage, setLastBackupAt } from '../utils/storage';
 import { Page } from '../components/layout/Page';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -61,6 +62,36 @@ function UpdateSection() {
       </Button>
       <p role="status" className={`mt-3 text-sm ${note ? (note.ok ? 'text-primary' : 'text-danger') : 'text-muted'}`}>
         {note?.text ?? 'يبحث عن إصدار أحدث ويثبّته فوراً. بياناتك لا تتأثر.'}
+      </p>
+    </Section>
+  );
+}
+
+/** Rest timer length; 0 turns it off. */
+function RestSection() {
+  const current = useRestSeconds();
+  return (
+    <Section title="مؤقت الراحة">
+      <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="مدة الراحة">
+        {REST_OPTIONS.map((s) => {
+          const on = current === s;
+          return (
+            <button
+              key={s}
+              role="radio"
+              aria-checked={on}
+              onClick={() => setRestSeconds(s)}
+              className={`num flex h-12 items-center justify-center rounded-xl border text-sm ${
+                on ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-line bg-bg text-muted active:bg-card-2'
+              }`}
+            >
+              {s === 0 ? 'إيقاف' : `${s} ث`}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs leading-relaxed text-muted">
+        يبدأ تلقائياً بعد حفظ كل مجموعة في تمرين اليوم، ويهتز ويصدر صوتاً عند الانتهاء. يمكنك زيادة الوقت أو إنقاصه أو تخطيه من الشريط.
       </p>
     </Section>
   );
@@ -201,6 +232,8 @@ export function SettingsPage() {
             />
           </div>
         </Section>
+
+        <RestSection />
 
         <UpdateSection />
 

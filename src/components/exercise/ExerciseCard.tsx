@@ -2,6 +2,8 @@ import { memo, useEffect, useState } from 'react';
 import type { ExerciseWithSets } from '../../types';
 import { workoutRepository as repo } from '../../db/workoutRepository';
 import { usePreviousPerformance } from '../../hooks/useWorkoutData';
+import { prepareRestSound, startRest } from '../../utils/restTimer';
+import { todayKey } from '../../utils/date';
 import { cleanExerciseName, formatWeight } from '../../utils/validation';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Icon } from '../common/Icon';
@@ -37,12 +39,18 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
     else if (clean !== exercise.name) void repo.renameExercise(exercise.id, clean);
   };
 
+  // Only today's session starts the rest timer; editing an old workout does not.
+  const restAfterSet = () => {
+    if (workoutDate === todayKey()) startRest();
+  };
+
   // Fast path: a new set copies today's previous set, so usually only one number
   // changes. The first set starts empty, with last time's numbers as placeholders
   // only: previous performance is never written into today's workout.
   const addSet = () => {
     const last = sets[sets.length - 1];
-    if (last) void repo.addSet(exercise.id, last.weight, last.reps);
+    prepareRestSound(); // must run inside the tap for sound to be allowed later
+    if (last) void repo.addSet(exercise.id, last.weight, last.reps).then(restAfterSet);
     else setDrafting(true);
   };
 
@@ -105,8 +113,10 @@ export const ExerciseCard = memo(function ExerciseCard({ exercise, workoutDate, 
               hint={hint}
               onCancel={() => setDrafting(false)}
               onSave={async (w, r) => {
+                prepareRestSound();
                 await repo.addSet(exercise.id, w, r);
                 setDrafting(false);
+                restAfterSet();
               }}
             />
           )}

@@ -20,7 +20,7 @@ const isTextEntry = (el: Element | null) =>
  * keyboard is up. iOS keeps fixed elements over the keyboard area, so the nav would
  * otherwise cover the field being typed in.
  */
-function useKeyboardOpen() {
+export function useKeyboardOpen() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const coarse = window.matchMedia('(pointer: coarse)');

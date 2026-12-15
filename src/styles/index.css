@@ -23,7 +23,7 @@
   }
   html {
     /* Inputs scrolled into view (focus, keyboard) stop above the fixed nav. */
-    scroll-padding-bottom: calc(var(--nav-total) + 1rem);
+    scroll-padding-bottom: calc(var(--nav-total) + var(--rest-h, 0px) + 1rem);
     background: var(--color-bg);
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
@@ -59,7 +59,7 @@
 }
 @utility pb-nav {
   /* bottom nav + home indicator + breathing room, so the last control is never covered */
-  padding-bottom: calc(var(--nav-total) + 1.5rem);
+  padding-bottom: calc(var(--nav-total) + var(--rest-h, 0px) + 1.5rem);
 }
 @utility h-nav {
   height: var(--nav-h);
